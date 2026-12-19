@@ -43,8 +43,11 @@ TYPES = {
 }
 
 
-@lru_cache(maxsize=1)
-def network():
+@lru_cache(maxsize=2)
+def network(scenario="grid"):
+    from .roads import geometry
+
+    points, shapes = geometry(scenario)
     binary = shutil.which("netconvert")
     if not binary:
         raise RuntimeError(
@@ -55,7 +58,7 @@ def network():
     nodes, edges, links, routes = (
         ET.Element(t) for t in ("nodes", "edges", "connections", "routes")
     )
-    for name, (x, y) in POINTS.items():
+    for name, (x, y) in points.items():
         ET.SubElement(
             nodes,
             "node",
@@ -76,12 +79,14 @@ def network():
             accel=str(accel),
             vClass=cls,
             sigma="0.4",
-            tau="1.2",
+            tau="1.5",
             latAlignment=align,
             minGapLat="0.45",
             lcSublane="1.0",
             speedDev="0.12",
-            lcPushy="0.1" if kind == "motorcycle" else "0",
+            lcPushy="0",
+            lcAssertive="0.7",
+            lcSpeedGain="0.3",
         )
     for key, route in ROUTES.items():
         ET.SubElement(routes, "route", id=key, edges=" ".join(route))
@@ -95,6 +100,7 @@ def network():
                 numLanes="2",
                 speed="16.67",
                 width="3.6",
+                shape=" ".join(f"{x},{y}" for x, y in shapes[edge]),
             )
         for a, b in itertools.pairwise(route):
             for lane in ("0", "1"):
@@ -105,6 +111,27 @@ def network():
                     fromLane=lane,
                     toLane=lane,
                 )
+    # In left-hand traffic the curb lane turns left. The median lane turns right.
+    for incoming, in_axis in AXIS.items():
+        a, j = incoming.split("_")
+        if j not in JUNCTIONS:
+            continue
+        for outgoing, out_axis in AXIS.items():
+            if not outgoing.startswith(j + "_") or in_axis == out_axis:
+                continue
+            b = outgoing.split("_")[1]
+            x, y = POINTS[j]
+            cross = (x - POINTS[a][0]) * (POINTS[b][1] - y) - (y - POINTS[a][1]) * (
+                POINTS[b][0] - x
+            )
+            lane = "0" if cross > 0 else "1"
+            ET.SubElement(
+                links,
+                "connection",
+                {"from": incoming, "to": outgoing},
+                fromLane=lane,
+                toLane=lane,
+            )
     for doc in (nodes, edges, links, routes):
         ET.ElementTree(doc).write(root / (doc.tag + ".xml"))
     subprocess.run(
@@ -129,8 +156,8 @@ def network():
     return folder
 
 
-def command(seed):
-    root = Path(network().name)
+def command(seed, scenario="grid"):
+    root = Path(network(scenario).name)
     return [
         "sumo",
         "-n",
@@ -142,6 +169,9 @@ def command(seed):
         "--lateral-resolution",
         "0.4",
         "--no-step-log",
+        "--collision.check-junctions",
+        "--step-length",
+        "0.5",
         "--time-to-teleport",
         "-1",
         "--collision.action",

@@ -1,4 +1,5 @@
 import React from "react";
+import district from "./dhanmondi.svg";
 
 const nodes = {
   A: [100, 60],
@@ -177,41 +178,106 @@ function Vehicle({ data, speed }) {
     </g>
   );
 }
+function roadLine(points, offset = 0) {
+  return points
+    .map(([x, y], i) => {
+      const [a, b] = points[Math.max(0, i - 1)];
+      const [u, v] = points[Math.min(points.length - 1, i + 1)];
+      const scale = offset / (Math.hypot(u - a, v - b) || 1);
+      return [x + (v - b) * scale, y - (u - a) * scale].join(",");
+    })
+    .join(" ");
+}
+
+function District({ s }) {
+  return (
+    <>
+      <image href={district} x="-20" y="-9" width="640" height="480" />
+      {[
+        ...new Set(
+          Object.keys(s.shapes).map((e) => e.split("_").sort().join("_")),
+        ),
+      ].map((edge) => {
+        const shape = s.shapes[edge];
+        const points = roadLine(shape);
+        return (
+          <g key={edge} strokeLinejoin="round" fill="none">
+            <polyline points={points} stroke="#536271" strokeWidth="18" />
+            <polyline points={points} stroke="#0c1620" strokeWidth="15" />
+            <polyline points={points} stroke="#ad9559" strokeWidth=".65" />
+            {[-3.6, 3.6].map((offset) => (
+              <polyline
+                key={offset}
+                points={roadLine(shape, offset)}
+                stroke="#718693"
+                strokeWidth=".5"
+                strokeDasharray="4 3"
+              />
+            ))}
+          </g>
+        );
+      })}
+      <g className="road-label">
+        <text x="368" y="97">
+          ROAD 11A
+        </text>
+        <text x="368" y="329">
+          DHANMONDI 9A
+        </text>
+        <text x="128" y="97">
+          ROAD 11A
+        </text>
+        <text x="128" y="329">
+          DHANMONDI 9A
+        </text>
+      </g>
+    </>
+  );
+}
+function lamp(s, id, k) {
+  const edge = s.serving[id];
+  if (!edge) return "red";
+  const [x, y] = s.nodes[id],
+    [a, b] = s.nodes[edge.split("_")[0]];
+  const side =
+    Math.abs(a - x) > Math.abs(b - y) ? (a > x ? 0 : 2) : b > y ? 1 : 3;
+  return side === k ? s.phases[id][k % 2] : "red";
+}
 export default function MapView({ s, heat }) {
+  const nodes = s.nodes,
+    real = s.scenario === "dhanmondi";
   return (
     <svg
       className="city"
-      viewBox="0 0 360 240"
+      viewBox={real ? "-20 -9 640 480" : "0 0 360 240"}
       role="img"
       aria-label="Live traffic at intersections A to D"
     >
-      {base}
-      {heat &&
-        Object.entries(s.queues).map(([edge, n]) => {
-          const [a, b] = edge.split("_"),
-            [x, y] = nodes[a],
-            [X, Y] = nodes[b];
-          return (
-            <rect
-              key={edge}
-              transform={
-                "translate(" +
-                x +
-                " " +
-                y +
-                ") rotate(" +
-                (Math.atan2(Y - y, X - x) * 180) / Math.PI +
-                ")"
-              }
-              y="-7"
-              width={Math.hypot(X - x, Y - y)}
-              height="7"
-              opacity=".48"
-              fill={n === 0 ? "#3efc9b" : n < 4 ? "#fcce59" : "#ff524f"}
-            />
-          );
-        })}
-      {Object.entries(s.phases).map(([id, colors]) => (
+      {real ? <District s={s} /> : base}
+      {Object.entries(s.queues).map(([edge, n]) => {
+        const blocked = s.closed.includes(edge);
+        if (!blocked && !heat) return null;
+        return (
+          <polyline
+            key={edge}
+            points={roadLine(s.shapes[edge], 3.6)}
+            fill="none"
+            strokeWidth="6.8"
+            strokeDasharray={blocked ? "5 3" : undefined}
+            stroke={
+              blocked
+                ? "#ff4058"
+                : n === 0
+                  ? "#3efc9b"
+                  : n < 4
+                    ? "#fcce59"
+                    : "#ff524f"
+            }
+            opacity={blocked ? 0.9 : 0.48}
+          />
+        );
+      })}
+      {Object.entries(s.phases).map(([id]) => (
         <g key={id} transform={"translate(" + nodes[id] + ")"}>
           <rect x="-9" y="-9" width="18" height="18" fill="#101b25" />
           {[0, 1, 2, 3].map((k) => (
@@ -230,19 +296,21 @@ export default function MapView({ s, heat }) {
                 width="3.8"
                 height="1.8"
                 rx=".7"
-                fill={lights[colors[k % 2]]}
+                fill={lights[lamp(s, id, k)]}
               />
             </g>
           ))}
-          <rect
-            x="-4"
-            y="-4"
-            width="8"
-            height="8"
-            rx="2"
-            fill={s.priority.includes(id) ? "#d53855" : "#2b4051"}
-          />
-          <text y="1.8">{id}</text>
+          <g transform={real ? "scale(1.5)" : undefined}>
+            <rect
+              x="-4"
+              y="-4"
+              width="8"
+              height="8"
+              rx="2"
+              fill={s.priority.includes(id) ? "#d53855" : "#2b4051"}
+            />
+            <text y="1.8">{id}</text>
+          </g>
         </g>
       ))}
       {entries.map((id) => {
@@ -253,21 +321,35 @@ export default function MapView({ s, heat }) {
             <g
               transform={
                 "translate(" +
-                (x === 0 ? 7 : x === 360 ? 353 : x + 17) +
+                (real
+                  ? x + { N: 21, S: 21, E: 0, W: 0 }[id[0]]
+                  : x === 0
+                    ? 7
+                    : x === 360
+                      ? 353
+                      : x + 17) +
                 " " +
-                (y === 0 ? 6 : y === 240 ? 234 : y + 15) +
+                (real
+                  ? y + { N: 4, S: -5, E: id === "E1" ? -21 : 21, W: 18 }[id[0]]
+                  : y === 0
+                    ? 6
+                    : y === 240
+                      ? 234
+                      : y + 15) +
                 ")"
               }
             >
-              <rect
-                x="-6"
-                y="-4"
-                width="12"
-                height="8"
-                rx="1.5"
-                fill={closed ? "#ca3344" : "#11212d"}
-              />
-              <text y="1.7">{id}</text>
+              <g transform={real ? "scale(1.6)" : undefined}>
+                <rect
+                  x="-6"
+                  y="-4"
+                  width="12"
+                  height="8"
+                  rx="1.5"
+                  fill={closed ? "#ca3344" : "#11212d"}
+                />
+                <text y="1.7">{id}</text>
+              </g>
             </g>
             {closed && (
               <g

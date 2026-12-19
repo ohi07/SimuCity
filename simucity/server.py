@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .control import CONTROLLERS, LEARNED, checkpoint, load_policy
 from .engine import City
 from .network import ROUTES
+from .roads import INTERNAL
 
 
 class Session:
@@ -21,7 +22,7 @@ class Session:
         self.policy = None
         self.speed = 1
         self.paused = False
-        self.city = City()
+        self.city = City(scenario="dhanmondi")
         for _ in range(65):
             self.step()
 
@@ -68,12 +69,14 @@ class Change(BaseModel):
         "step",
         "speed",
         "reset",
+        "scenario",
         "controller",
         "demand",
         "close",
         "open",
         "dispatch",
     ]
+    scenario: Literal["grid", "dhanmondi"] = "dhanmondi"
     entry: str = "W1"
     speed: Literal[1, 2, 4, 8] = 1
     demand: float = Field(default=1, ge=0.1, le=2)
@@ -91,7 +94,11 @@ async def control(change: Change):
     session = app.state.session
     city = session.city
     entry = change.entry
-    if entry not in ROUTES or change.controller not in CONTROLLERS:
+    if entry not in ROUTES and not (
+        entry in INTERNAL and change.action in ("close", "open")
+    ):
+        raise HTTPException(422, "Unknown road")
+    if change.controller not in CONTROLLERS:
         raise HTTPException(422, "Unknown entry or controller")
     match change.action:
         case "pause" | "resume":
@@ -101,9 +108,13 @@ async def control(change: Change):
             session.step()
         case "speed":
             session.speed = change.speed
-        case "reset":
+        case "reset" | "scenario":
             city.close()
-            session.city = City(change.seed, city.demand)
+            session.city = City(
+                change.seed,
+                city.demand,
+                change.scenario if change.action == "scenario" else city.scenario,
+            )
         case "controller":
             try:
                 local = (

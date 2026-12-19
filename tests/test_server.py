@@ -26,3 +26,14 @@ def test_controls(tmp_path, monkeypatch):
         assert not change("open", entry="E2").json()["closed"]
         assert change("dispatch", entry="E2").status_code == 200
         assert change("step").json()["metrics"]["seconds"] == 1
+        assert change("close", entry="A_B").json()["closed"] == ["A_B"]
+        assert change("dispatch", entry="A_B").status_code == 422
+        assert change("close", entry="A_X").status_code == 422
+        assert change("scenario", scenario="other").status_code == 422
+        grid = change("scenario", scenario="grid").json()
+        assert grid["scenario"] == "grid" and grid["closed"] == []
+        assert grid["nodes"]["A"] == [100, 60]
+        assert change("scenario", scenario="dhanmondi").json()["nodes"]["A"] != [
+            100,
+            60,
+        ]

@@ -20,6 +20,7 @@ from .control import (
     local_views,
 )
 from .engine import INTERVAL, City
+from .roads import SCENARIOS
 
 
 class SignalEnv(gym.Env):
@@ -27,7 +28,8 @@ class SignalEnv(gym.Env):
 
     metadata: ClassVar[dict] = {"render_modes": []}
 
-    def __init__(self, seconds=600, demand=1.0):
+    def __init__(self, seconds=600, demand=1.0, scenario="dhanmondi"):
+        self.scenario = scenario
         super().__init__()
         self.seconds = seconds
         self.demand = demand
@@ -39,7 +41,7 @@ class SignalEnv(gym.Env):
         super().reset(seed=seed)
         self.close()
         episode_seed = int(self.np_random.integers(1, 2**30))
-        self.city = City(episode_seed, self.demand)
+        self.city = City(episode_seed, self.demand, self.scenario)
         return self.city.observation().flatten(), {"seed": episode_seed}
 
     def step(self, action):
@@ -127,7 +129,7 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     target = checkpoint(args.agent, args.directory)
-    with SignalEnv(args.seconds, args.demand) as env:
+    with SignalEnv(args.seconds, args.demand, args.scenario) as env:
         if args.agent == "multi":
             train_multi(env, args.steps, args.seed, target)
         else:
@@ -162,18 +164,19 @@ def compare(args):
     rows = []
     for seed in args.seeds:
         for name, policy in policies.items():
-            with City(seed, args.demand) as city:
+            with City(seed, args.demand, args.scenario) as city:
                 for second in range(args.seconds):
                     if args.incidents:
                         if second == args.seconds // 4:
-                            city.closed.add("N1")
+                            city.closed.add("A_B")
                         if second == args.seconds // 2:
                             city.enqueue("W1", "ambulance")
                         if second == 3 * args.seconds // 4:
-                            city.closed.discard("N1")
+                            city.closed.discard("A_B")
                     city.tick(name, policy)
                 row = dict(
                     controller=name,
+                    scenario=args.scenario,
                     seed=seed,
                     demand=args.demand,
                     incidents=args.incidents,
@@ -202,6 +205,7 @@ def main():
     for name, func in (("train", train), ("compare", compare)):
         sub = commands.add_parser(name)
         sub.set_defaults(run=func)
+        sub.add_argument("--scenario", choices=SCENARIOS, default="dhanmondi")
         sub.add_argument("--seconds", type=int, default=600)
         sub.add_argument("--demand", type=float, default=1.0)
         sub.add_argument("--directory", default="runs")

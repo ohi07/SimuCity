@@ -390,3 +390,40 @@ hr {
     font-size: 12px;
   }
 }
+.city .road-label text {
+  font-size: 8px;
+  fill: #cbdae4;
+  letter-spacing: 1.1px;
+  paint-order: stroke;
+  stroke: #192b34;
+  stroke-width: 3;
+}
+.credit {
+  font-size: 12px;
+  color: #9cb0be;
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 15px;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: #0e1822;
+}
+.credit a {
+  color: #92d6cc;
+}
+.events {
+  color: #feb9ae;
+  margin: 0 0 24px;
+  font-size: 14px;
+}
+.events summary {
+  cursor: pointer;
+}
+@media (max-width: 650px) {
+  .credit {
+    font-size: 10px;
+  }
+  .foot small {
+    line-height: 1.6;
+  }
+}

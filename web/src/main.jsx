@@ -92,6 +92,7 @@ function Chart({ history }) {
 }
 function download(s) {
   const data = {
+    scenario: s.scenario,
     seed: s.seed,
     controller: s.controller,
     demand: s.demand,
@@ -196,8 +197,10 @@ function App() {
             <h1>Traffic simulator</h1>
             <small className="row">
               <MapPinned size={15} />
-              Dhaka-inspired grid &nbsp; / &nbsp; 4 intersections &nbsp; /
-              &nbsp; Seed {s.seed}
+              {s.scenario === "grid"
+                ? "Synthetic grid"
+                : "Dhanmondi, Dhaka"}{" "}
+              &nbsp; / &nbsp; 4 intersections &nbsp; / &nbsp; Seed {s.seed}
             </small>
           </div>
           <div className="row player">
@@ -268,7 +271,19 @@ function App() {
                 Heatmap
               </button>
             </div>
-            <MapView s={s} heat={heat} />
+            <MapView key={s.scenario} s={s} heat={heat} />
+            {s.scenario === "dhanmondi" && (
+              <div className="credit">
+                <span>Road 11A · Dhanmondi 9A</span>
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  © OpenStreetMap contributors
+                </a>
+              </div>
+            )}
             {heat && (
               <div className="heat">
                 <span>Stopped per road</span>
@@ -310,6 +325,18 @@ function App() {
                 </select>
               </label>
               <label>
+                Network · resets simulation
+                <select
+                  value={s.scenario}
+                  onChange={(e) =>
+                    send("scenario", { scenario: e.target.value, seed: s.seed })
+                  }
+                >
+                  <option value="dhanmondi">Dhanmondi · Dhaka</option>
+                  <option value="grid">Synthetic grid</option>
+                </select>
+              </label>
+              <label>
                 Traffic demand
                 <select
                   value={s.demand}
@@ -328,14 +355,24 @@ function App() {
                 Road events
               </h2>
               <label>
-                Entrance
+                Road or entrance
                 <select value={entry} onChange={(e) => select(e.target.value)}>
-                  {entries.map((id) => (
-                    <option key={id} value={id}>
-                      {id} · {names[id[0]]} entrance {id[1]}
-                      {s.closed.includes(id) ? " · closed" : ""}
-                    </option>
-                  ))}
+                  <optgroup label="Entrances">
+                    {entries.map((id) => (
+                      <option key={id} value={id}>
+                        {id} · {names[id[0]]} entrance {id[1]}
+                        {s.closed.includes(id) ? " · closed" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Internal roads">
+                    {s.internal.map((id) => (
+                      <option key={id} value={id}>
+                        {id.replace("_", " → ")}
+                        {s.closed.includes(id) ? " · closed" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </label>
               <button
@@ -343,23 +380,33 @@ function App() {
                 onClick={() => send(closed ? "open" : "close", { entry })}
               >
                 <Construction />
-                {closed ? "Reopen" : "Close"} entrance {entry}
+                {closed ? "Reopen" : "Close"}{" "}
+                {entry.includes("_")
+                  ? entry.replace("_", " → ")
+                  : "entrance " + entry}
               </button>
               <button
                 className="wide ambulance"
-                disabled={closed}
+                disabled={closed || entry.includes("_")}
                 onClick={() => send("dispatch", { entry })}
               >
                 <Ambulance />
                 Dispatch ambulance
               </button>
+              {entry.includes("_") && (
+                <div className="note">
+                  New trips detour. Existing trips can finish. Select an
+                  entrance to dispatch.
+                </div>
+              )}
               <div className="note" role="status">
                 {notice ||
                   (s.priority.length
                     ? "Priority at " + s.priority.join(", ")
                     : s.closed.length
-                      ? "Closed entrances · " + s.closed.join(", ")
-                      : "All entrances open")}
+                      ? "Closed · " +
+                        s.closed.map((id) => id.replace("_", "→")).join(", ")
+                      : "All roads open")}
               </div>
             </section>
             <section className="panel">
@@ -369,15 +416,27 @@ function App() {
         </div>
         <section className="foot row spread">
           <small className="row">
-            <Activity /> Peak queue &nbsp;{m.peak_queue} &nbsp; / &nbsp;
-            Collisions &nbsp;{m.collisions} &nbsp; / &nbsp; Ambulances arrived
-            &nbsp;{m.emergency_arrivals}
+            <Activity /> Turning trips &nbsp;{m.turning_trips} &nbsp; / &nbsp;
+            Detours &nbsp;{m.detours} &nbsp; / &nbsp; Peak queue &nbsp;
+            {m.peak_queue} &nbsp; / &nbsp; Collision episodes &nbsp;{m.collisions}{" "}
+            &nbsp; / &nbsp; Ambulances arrived &nbsp;{m.emergency_arrivals}
           </small>
           <button onClick={() => download(s)}>
             <Download />
             Export snapshot
           </button>
         </section>
+        {s.events.length > 0 && (
+          <details className="events">
+            <summary>Recent collision episodes ({s.events.length})</summary>
+            {s.events.map((e, i) => (
+              <p key={i}>
+                {e.time} s · {e.kind} · Lane {e.lane} · Vehicles{" "}
+                {e.vehicles.join(" and ")}
+              </p>
+            ))}
+          </details>
+        )}
       </main>
     </>
   );

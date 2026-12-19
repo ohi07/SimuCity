@@ -1,6 +1,6 @@
 # SimuCity
 
-A local traffic-control simulator for experimenting with mixed traffic on a Dhaka-inspired street grid. SUMO moves the vehicles, Python controls four intersections, and React displays the same simulation used by the headless experiments.
+A local traffic-control simulator for experimenting with mixed traffic on a four-junction OpenStreetMap extract of Dhanmondi, Dhaka, or a synthetic grid. SUMO moves the vehicles, Python controls four intersections, and React displays the same simulation used by the headless experiments.
 
 ![SimuCity showing a live four-junction network and traffic controls](docs/dashboard.png)
 
@@ -26,18 +26,25 @@ The dashboard opens after 65 simulated seconds of adaptive control. Pause, choos
 
 ### Try an incident
 
-1. Select **Rush hour** and **4×**. Enable **Heatmap** to see the stopped count for each direction of travel.
-2. Close **N1**. New requests wait outside the network. Vehicles already submitted to SUMO continue. Reopening releases the held queue at up to one vehicle per second.
-3. Dispatch an ambulance at **W1**. The next junction on its approach requests priority, then the downstream junction takes over. A red junction badge identifies the active request.
-4. Pause and advance one second at a time. **Export snapshot** saves cumulative and current metrics in CSV. Use the headless comparison below for matched trials.
+1. Select **Dhanmondi · Dhaka**. Switching networks resets the clock and clears incidents. Enable the heatmap to see stopped vehicles in each direction.
+2. Under **Road or entrance**, close **A → B**. New trips from W1 toward E1 take A → C → D → B. The red stripes show the closed direction. B → A stays open.
+3. Select W1 and dispatch an ambulance. Watch for a red junction badge on its approach. Priority requests can change the next green, but the ambulance must still clear queues.
+4. Reopen A → B. Pause and step forward one second at a time. Export a CSV snapshot or inspect the last ten collision episodes below the map when present.
 
-## Traffic model
+### Street data and assumptions
 
-- The 360 m × 240 m network has two lanes per direction, left-hand traffic and eight straight-through routes. Vehicle requests are drawn independently at each entrance each second. The default probabilities are in [engine.py](simucity/engine.py).
-- Cars account for 39% of requests, buses 10%, motorcycles 31% and rickshaws 20%. These are scenario assumptions. Rickshaws use a bicycle class with custom width and speed. A 0.4 m sublane grid allows lateral movement and different vehicle alignments.
-- Fixed timing alternates 24 seconds of green per axis. Adaptive control scores each axis by its stopped count plus 0.35 times its total vehicle count, with a two-point preference for the current green.
-- Every controller uses a common signal transition with eight seconds minimum green, three seconds yellow and one second all red. At 40 seconds the signal requests a switch unless emergency priority overrides it. Priority can lower minimum green to four seconds. It cannot interrupt clearance.
-- Closures operate at inbound roads. There are no internal detours, turning vehicles, pedestrians or bus stops. The layout, traffic mix and demand are synthetic. The simulation has not been calibrated against field observations in Dhaka.
+The [road coordinates](simucity/dhanmondi.json) and [background map](web/src/dhanmondi.svg) are derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The source extract covers [this bounding box](https://api.openstreetmap.org/api/0.6/map?bbox=90.367,23.745,90.378,23.753). Run `python tools/build_map.py path/to/map.osm` from the project root to regenerate both files from a compatible local XML extract. The selected node and way IDs are recorded in the JSON. Future map edits may change them.
+
+The display rotates Road 11A onto the horizontal axis. Direction labels refer to the display. The simulated network follows five selected OSM ways, including sections of Road 11A, Dhanmondi 9A and Road 12A. E1 and E2 are separate cut points on the same curved road. Other side streets and buildings provide visual context only. The synthetic grid is selectable for comparison. Lane counts, permitted movements, signals and demand are experimental assumptions. There is no field calibration or pedestrian traffic.
+
+### Traffic and signal model
+
+- Two lanes per direction use left-hand traffic and 0.4 m sublanes. Cars, buses, motorcycles and bicycle-class rickshaws account for 39%, 10%, 31% and 20% of requests respectively. Each entrance's per-second probability is its rate in [engine.py](simucity/engine.py) multiplied by 0.5 and the demand setting.
+- A quarter of regular requests sample a destination requiring a turn at the first junction. The rest request a straight trip. Routing minimizes the number of open links and preserves the requested exit. A closure affects trips awaiting admission. Vehicles already assigned to SUMO keep their routes. If no route remains, the head of that entrance's queue waits until one is available. The dashboard counts turning and detoured trips when submitted to SUMO.
+- Fixed timing requests a change of axis after 24 seconds of green. Adaptive control sums stopped vehicles plus 0.35 times vehicle count for each axis and gives the current axis a two-point preference.
+- One approach receives green at a time. Within the selected axis, emergency requests come first, followed by occupied approaches and then the least recently served approach. This common rule applies to all five controllers.
+- Normal minimum green is eight seconds. Priority can shorten it to four seconds. A change requires three seconds yellow and at least one second all-red. The all-red interval extends while a vehicle or its tail still occupies the junction. After 40 seconds the controller must change axis unless priority intervenes.
+- SUMO advances twice per simulated second and checks junction collisions. Teleportation is disabled and collisions issue warnings. One continuous contact between a pair of vehicles counts as one episode. The CSV retains the half-second contact records separately.
 
 ## Compare controllers
 
@@ -50,21 +57,21 @@ python -m pytest -q
 python -m simucity.research compare --controllers fixed adaptive dqn ppo multi --bundled --seeds 41 42 43 --seconds 300 --incidents
 ```
 
-The command writes `runs/comparison.csv`. Each controller starts with an empty network and the same seeded requests. N1 closes at 75 seconds, an ambulance is requested at W1 at 150 seconds and N1 reopens at 225 seconds. Omit `--incidents` for uninterrupted traffic. Use `--directory` to keep experiments separate.
+The command writes `runs/comparison.csv`. Each controller starts with an empty Dhanmondi network and the same seeded requests. A → B closes at 75 seconds, an ambulance is requested at W1 at 150 seconds and the road reopens at 225 seconds. Add `--scenario grid` to use the synthetic layout. Omit `--incidents` for uninterrupted traffic. Use `--directory` to separate experiments.
 
-### Five-minute incident trial
+### Dhanmondi incident trial
 
-Each row averages three evaluation seeds. The final two columns are totals. [Raw results for all 15 runs](experiments/incident.csv)
+The first three numeric columns are means across seeds 41, 42 and 43. The final two columns are totals. [All 15 runs](experiments/dhanmondi.csv)
 
-| Controller | Delay per request (s) | Trips completed | Peak stopped | Ambulances arrived | Collision records |
+| Controller | Delay per request (s) | Completed trips | Peak stopped | Ambulances arrived | Collision episodes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Fixed time | 21.26 | 505.3 | 79.3 | 3/3 | 0 |
-| Adaptive rules | 14.13 | 542.3 | 40.0 | 3/3 | 0 |
-| DQN | 42.19 | 403.7 | 170.3 | 3/3 | 0 |
-| PPO | 37.98 | 423.3 | 143.3 | 3/3 | 0 |
-| Multi-agent actor-critic | 47.50 | 389.3 | 187.7 | 2/3 | 2 |
+| Fixed time | 43.53 | 187.3 | 98.3 | 2/3 | 0 |
+| Adaptive rules | 42.43 | 176.0 | 103.7 | 2/3 | 1 |
+| DQN | 56.51 | 152.0 | 138.3 | 2/3 | 1 |
+| PPO | 51.38 | 160.3 | 119.3 | 2/3 | 0 |
+| Multi-agent actor-critic | 56.96 | 157.0 | 139.7 | 1/3 | 1 |
 
-Adaptive rules had the lowest delay. The learned policies received a short training run with one training seed and no incidents. These results describe the bundled checkpoints only. One multi-agent ambulance was still in transit at the cutoff. SUMO reported two collision records in the multi-agent run for seed 43 and also issued warnings during training. Collision handling is set to warn and teleportation is disabled. Treat these runs as exploratory, especially for safety comparisons.
+Adaptive rules had the lowest mean delay and fixed timing completed the most trips. The multi-agent run for seed 42 produced 164 consecutive contact records for one pair, indicating a prolonged overlap. The three learned models used one training seed without incidents. These small trials do not establish controller superiority or safety. The [v0.1 trial](experiments/incident.csv) used different geometry, demand, timing and incident rules, so the numbers cannot be compared directly.
 
 Delay is cumulative stopped vehicle-seconds divided by all requests, including unfinished trips. Each second counts vehicles below 0.1 m/s plus pending entries. Peak stopped counts only vehicles on the road. Trip time includes entrance waiting and is averaged over completed trips only. Speed is an instantaneous mean. Empty emergency times mean no ambulance completed its trip.
 
@@ -73,7 +80,7 @@ Delay is cumulative stopped vehicle-seconds divided by all requests, including u
 ```bash
 for agent in dqn ppo multi
 do
-  python -m simucity.research train "$agent" --steps 4096 --seconds 300 --seed 7
+  python -m simucity.research train "$agent" --steps 6144 --seconds 180 --seed 7
 done
 python -m simucity.research compare --controllers fixed adaptive dqn ppo multi --seconds 300 --incidents
 python -m simucity.export
@@ -81,4 +88,4 @@ python -m simucity.export
 
 Training produces local checkpoints in `runs/`. The dashboard prefers these files when you select a controller and labels them **local**. Only load trusted checkpoints. The export command writes inference weights to `runs/export/` and checks 1,000 observations per model against PyTorch. The bundled files in `simucity/policies/` were produced with PyTorch 2.16.0 CPU, Stable-Baselines3 2.9.2, Gymnasium 1.4.0, NumPy 2.3.5 and SUMO 1.29.0.
 
-Each Gymnasium step spans five seconds. Each junction contributes nine normalized values covering queues, vehicle counts and emergency flags on both axes, plus current axis, green age and clearance. The team reward subtracts 0.01 per stopped or pending vehicle per second. DQN and PPO choose a four-bit action with one bit per junction in A–D order. Zero requests east–west green and one requests north–south. The multi-agent model uses a shared actor with each junction's own observations and those of its two neighbors. A central critic sees all four junctions during training. The dashboard evaluates each policy deterministically.
+Each Gymnasium step spans five seconds. Each junction contributes nine normalized values covering queues, vehicle counts and emergency flags on both axes, plus current axis, green age and clearance. The team reward subtracts 0.01 per stopped or pending vehicle per second and five points per raw collision record. DQN and PPO choose a four-bit action with one bit per junction in A–D order. Zero requests east–west green and one requests north–south. The multi-agent model uses a shared actor with each junction's own observations and those of its two neighbors. A central critic sees all four junctions during training. The dashboard evaluates each policy deterministically.
