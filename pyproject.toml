@@ -8,6 +8,8 @@ version = "0.2.0"
 description = "Signal control experiments on a Dhanmondi road extract and a synthetic grid in SUMO"
 requires-python = ">=3.11"
 dependencies = [
+  # libsumo links against the exact native libraries bundled in sumo-data.
+  "sumo-data==1.29.0",
   "eclipse-sumo==1.29.0", "libsumo==1.29.0", "traci==1.29.0",
   "numpy>=1.26,<3", "fastapi>=0.115,<1", "uvicorn>=0.30,<1"
 ]
