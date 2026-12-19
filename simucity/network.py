@@ -69,4 +69,4 @@ def command(seed):
     root = Path(network().name)
     return ["sumo", "-n", str(root / "city.net.xml"), "-r", str(root / "routes.xml"),
             "--seed", str(seed), "--lateral-resolution", "0.4", "--no-step-log",
-            "--time-to-teleport", "-1", "--collision.action", "warn", "--no-duration-log"]
+            "--time-to-teleport", "-1", "--collision.action", "warn", "--duration-log.disable"]

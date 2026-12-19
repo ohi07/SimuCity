@@ -14,5 +14,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e ".[test]"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[research,test]"
       - run: python -m pytest -q
+      - run: |
+          for agent in dqn ppo multi; do
+            python -m simucity.research train "$agent" --steps 128 --seconds 120
+          done
+          python -m simucity.research compare --controllers fixed adaptive dqn ppo multi --seconds 120 --seeds 41
