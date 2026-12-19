@@ -1,4 +1,5 @@
 import libsumo as sumo
+
 from simucity.network import JUNCTIONS, ROUTES, TYPES, command
 
 

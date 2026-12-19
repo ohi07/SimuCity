@@ -1,7 +1,8 @@
 import numpy as np
+
+from simucity.control import decode, local_views
 from simucity.engine import City
 from simucity.signals import Signal
-from simucity.control import decode, local_views
 
 
 def test_clearance_and_minimum():
@@ -42,7 +43,10 @@ def test_paired_demand_and_metrics():
             for _ in range(150):
                 city.tick(name)
                 assert city.requested == city.arrived + len(city.active) + city.backlog
-                assert all(not (a == b == "green") for a, b in city.snapshot()["phases"].values())
+                assert all(
+                    not (a == b == "green")
+                    for a, b in city.snapshot()["phases"].values()
+                )
             totals.append(city.requested)
             assert city.arrived > 0
             assert city.peak_queue > 0

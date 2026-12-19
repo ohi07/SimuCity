@@ -31,6 +31,10 @@ def actor_network():
 def load_policy(name, directory="runs"):
     if name in BASELINES:
         return None
+    if directory is None and name in LEARNED:
+        return portable_policy(
+            name, Path(__file__).with_name("policies") / (name + ".npz")
+        )
     path = checkpoint(name, directory)
     if not path.exists():
         raise FileNotFoundError(f"Train {name} first. Missing {path}")
@@ -50,4 +54,22 @@ def load_policy(name, directory="runs"):
     from stable_baselines3 import DQN, PPO
 
     model = (DQN if name == "dqn" else PPO).load(path, device="cpu")
-    return lambda obs: decode(model.predict(obs.reshape(-1), deterministic=True)[0].item())
+    return lambda obs: decode(
+        model.predict(obs.reshape(-1), deterministic=True)[0].item()
+    )
+
+
+def portable_policy(name, source):
+    with np.load(source, allow_pickle=False) as data:
+        arrays = [data[key] for key in data.files]
+    layers = list(zip(arrays[::2], arrays[1::2]))
+
+    def choose(obs):
+        x = local_views(obs) if name == "multi" else obs.flatten()
+        for i, (weight, bias) in enumerate(layers):
+            x = x @ weight.T + bias
+            if i < len(layers) - 1:
+                x = np.maximum(x, 0) if name == "dqn" else np.tanh(x)
+        return x.argmax(-1).tolist() if name == "multi" else decode(x.argmax())
+
+    return choose

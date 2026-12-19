@@ -1,4 +1,5 @@
 """Phase requests always pass through a common change interval."""
+
 from dataclasses import dataclass
 
 

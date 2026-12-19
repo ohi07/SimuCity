@@ -1,4 +1,5 @@
 """One simulation per process. The web service serializes access on its event loop."""
+
 import random
 from collections import deque
 
@@ -9,7 +10,16 @@ from .network import AXIS, INCOMING, JUNCTIONS, ROUTES, TYPES, command
 from .signals import Signal
 
 INTERVAL = 5
-RATES = dict(W1=.46, E1=.32, W2=.28, E2=.32, N1=.26, S1=.22, N2=.28, S2=.22)
+RATES = {
+    "W1": 0.46,
+    "E1": 0.32,
+    "W2": 0.28,
+    "E2": 0.32,
+    "N1": 0.26,
+    "S1": 0.22,
+    "N2": 0.28,
+    "S2": 0.22,
+}
 
 
 class City:
@@ -37,11 +47,15 @@ class City:
         self.running = True
         try:
             self.links = {
-                j: [AXIS[lane.rsplit("_", 1)[0]]
-                    for lane in sumo.trafficlight.getControlledLanes(j)]
+                j: [
+                    AXIS[lane.rsplit("_", 1)[0]]
+                    for lane in sumo.trafficlight.getControlledLanes(j)
+                ]
                 for j in JUNCTIONS
             }
-            self.colors = {j: signal.state(self.links[j]) for j, signal in self.signals.items()}
+            self.colors = {
+                j: signal.state(self.links[j]) for j, signal in self.signals.items()
+            }
         except Exception:
             self.close()
             raise
@@ -71,8 +85,13 @@ class City:
                 self.enqueue(entry, kind)
             if entry not in self.closed and self.holding[entry]:
                 uid = self.holding[entry].popleft()
-                sumo.vehicle.add(uid, entry, typeID=self.trips[uid][1],
-                                 departLane="free", departSpeed="max")
+                sumo.vehicle.add(
+                    uid,
+                    entry,
+                    typeID=self.trips[uid][1],
+                    departLane="free",
+                    departSpeed="max",
+                )
 
     def _measure(self):
         for uid in sumo.simulation.getArrivedIDList():
@@ -93,11 +112,11 @@ class City:
             edge = sumo.vehicle.getRoadID(uid)
             speed = sumo.vehicle.getSpeed(uid)
             total_speed += speed
-            self.queued += int(speed < .1)
+            self.queued += int(speed < 0.1)
             if edge not in AXIS:
                 continue
             self.counts[edge] += 1
-            self.queues[edge] += int(speed < .1)
+            self.queues[edge] += int(speed < 0.1)
             dest = edge.split("_")[1]
             if dest in self.signals and self.trips[uid][1] == "ambulance":
                 self.priority.setdefault(dest, AXIS[edge])
@@ -113,18 +132,22 @@ class City:
             row = []
             for axis in (0, 1):
                 edges = [e for e in INCOMING[j] if AXIS[e] == axis]
-                row.extend((sum(self.queues[e] for e in edges) / 30,
-                            sum(self.counts[e] for e in edges) / 50,
-                            int(self.priority.get(j) == axis)))
+                row.extend(
+                    (
+                        sum(self.queues[e] for e in edges) / 30,
+                        sum(self.counts[e] for e in edges) / 50,
+                        int(self.priority.get(j) == axis),
+                    )
+                )
             row.extend((signal.axis, signal.green / 40, signal.clearance / 4))
             rows.append(row)
         return np.clip(np.array(rows, dtype=np.float32), 0, 1)
 
     def _adaptive(self, j):
         signal = self.signals[j]
-        pressure = [0., 0.]
+        pressure = [0.0, 0.0]
         for edge in INCOMING[j]:
-            pressure[AXIS[edge]] += self.queues[edge] + .35 * self.counts[edge]
+            pressure[AXIS[edge]] += self.queues[edge] + 0.35 * self.counts[edge]
         pressure[signal.axis] += 2
         return int(pressure[1] > pressure[0])
 
@@ -152,27 +175,55 @@ class City:
         return -(self.queued + self.backlog) / 100
 
     def metrics(self):
-        return dict(seconds=self.t, requested=self.requested, active=len(self.active),
-                    arrived=self.arrived, backlog=self.backlog, queued=self.queued,
-                    peak_queue=self.peak_queue, speed_kmh=round(self.speed, 2),
-                    stopped_vehicle_s=self.stopped_seconds,
-                    mean_delay_s=round(self.stopped_seconds / max(1, self.requested), 2),
-                    mean_trip_s=round(self.travel_seconds / self.arrived, 2) if self.arrived else None,
-                    emergency_arrivals=self.ambulances_done,
-                    emergency_mean_s=round(self.ambulance_seconds / self.ambulances_done, 2)
-                    if self.ambulances_done else None, collisions=self.collisions)
+        return {
+            "seconds": self.t,
+            "requested": self.requested,
+            "active": len(self.active),
+            "arrived": self.arrived,
+            "backlog": self.backlog,
+            "queued": self.queued,
+            "peak_queue": self.peak_queue,
+            "speed_kmh": round(self.speed, 2),
+            "stopped_vehicle_s": self.stopped_seconds,
+            "mean_delay_s": round(self.stopped_seconds / max(1, self.requested), 2),
+            "mean_trip_s": round(self.travel_seconds / self.arrived, 2)
+            if self.arrived
+            else None,
+            "emergency_arrivals": self.ambulances_done,
+            "emergency_mean_s": round(self.ambulance_seconds / self.ambulances_done, 2)
+            if self.ambulances_done
+            else None,
+            "collisions": self.collisions,
+        }
 
     def snapshot(self):
         vehicles = []
         for uid in self.active:
             x, y = sumo.vehicle.getPosition(uid)
-            vehicles.append([uid, self.trips[uid][1], round(x, 2), round(240-y, 2),
-                             round(sumo.vehicle.getAngle(uid), 1)])
+            vehicles.append(
+                [
+                    uid,
+                    self.trips[uid][1],
+                    round(x, 2),
+                    round(240 - y, 2),
+                    round(sumo.vehicle.getAngle(uid), 1),
+                ]
+            )
         phases = {}
         for j, state in self.colors.items():
-            phases[j] = ["green" if "G" in colors else "yellow" if "y" in colors else "red"
-                         for axis in (0, 1)
-                         for colors in [[c for c, a in zip(state, self.links[j]) if a == axis]]]
-        return dict(metrics=self.metrics(), vehicles=vehicles, history=list(self.history),
-                    phases=phases, priority=list(self.priority), queues=self.queues,
-                    closed=sorted(self.closed), demand=self.demand, seed=self.seed)
+            phases[j] = [
+                "green" if "G" in colors else "yellow" if "y" in colors else "red"
+                for axis in (0, 1)
+                for colors in [[c for c, a in zip(state, self.links[j]) if a == axis]]
+            ]
+        return {
+            "metrics": self.metrics(),
+            "vehicles": vehicles,
+            "history": list(self.history),
+            "phases": phases,
+            "priority": list(self.priority),
+            "queues": self.queues,
+            "closed": sorted(self.closed),
+            "demand": self.demand,
+            "seed": self.seed,
+        }
