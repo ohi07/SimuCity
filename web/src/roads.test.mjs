@@ -6,6 +6,7 @@ const coords = [
   [0, 0.001],
   [0.001, 0],
   [0, 0.5],
+  [0.001, 0.001],
 ];
 function way(nodes, tags = {}) {
   return {
@@ -70,4 +71,21 @@ test("multiple closures can disconnect and reopen a route; report retains attrib
     scenarioReport(g, coords[0], 1000, [0, 1], ["0-1"]).additionalMeters,
     157,
   );
+});
+
+test("disconnected roads and an isolated point have no route", () => {
+  const g = network([way([0, 1]), way([2, 4])], coords[0], 1000);
+  g.points.set(5, [0.002, 0.002]);
+
+  assert.equal(shortest(g, 0, 1).distance, 111);
+  assert.equal(shortest(g, 2, 4).distance, 111);
+  for (const [a, b] of [
+    [0, 2],
+    [1, 4],
+    [0, 5],
+    [2, 5],
+  ]) {
+    assert.equal(shortest(g, a, b), null);
+    assert.equal(shortest(g, b, a), null);
+  }
 });
